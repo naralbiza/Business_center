@@ -372,10 +372,40 @@ export async function markNotificationsRead() {
 
 // ───────── Planta dos escritórios (edifícios) ─────────
 export type ActionResult = { ok: boolean; error?: string; id?: string };
+export type BuildingActionResult = ActionResult & { building?: { id: string; name: string; code: string; address: string | null } };
 const OFFICE_STATUSES = ["livre", "reservado", "ocupado", "manutencao", "bloqueado"];
 const PLAN_COLS = 12;
+const MAX_COLS = 24;
 type Rect = { x: number; y: number; w: number; h: number };
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+export async function createBuildingBoard(f: FormData): Promise<BuildingActionResult> {
+  const sb = await db();
+  const name = str(f, "name");
+  let code = str(f, "code").toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+  const address = str(f, "address") || null;
+  if (!name || name.length > 80) return { ok: false, error: "Indique o nome do edifício (até 80 caracteres)." };
+  if (code.length > 20) return { ok: false, error: "O código do edifício deve ter até 20 caracteres." };
+
+  const { data: existing, error: qErr } = await sb.from("buildings").select("id,code");
+  if (qErr) return { ok: false, error: friendly(qErr) };
+
+  const used = new Set((existing ?? []).map((b) => b.code.toUpperCase()));
+  if (!code) {
+    const digits = name.match(/\d+/)?.[0];
+    const base = digits ? `E${digits}` : name.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "ED";
+    code = base;
+    let n = 1;
+    while (used.has(code)) code = `${base}${n++}`;
+  } else if (used.has(code)) {
+    return { ok: false, error: `Já existe um edifício com o código ${code}.` };
+  }
+
+  const { data, error } = await sb.from("buildings").insert({ name, code, address }).select("id,name,code,address").single();
+  if (error) return { ok: false, error: friendly(error) };
+  revalidatePath("/escritorios"); revalidatePath("/contratos"); revalidatePath("/dividas"); revalidatePath("/pagamentos"); revalidatePath("/");
+  return { ok: true, id: data.id, building: data };
+}
 
 export async function createOfficeBoard(f: FormData): Promise<ActionResult> {
   const sb = await db();

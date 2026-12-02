@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Building, CompanyFull, OfficeVM } from "@/lib/offices";
-import { createCompanyBoard, createOfficeBoard, deactivateOffice, deleteOffice, saveOfficeLayout, setOfficeStatus, updateOfficeBoard, type ActionResult } from "@/app/actions";
+import { createBuildingBoard, createCompanyBoard, createOfficeBoard, deactivateOffice, deleteOffice, saveOfficeLayout, setOfficeStatus, updateOfficeBoard, type ActionResult, type BuildingActionResult } from "@/app/actions";
 import { datePt, kz } from "@/lib/format";
 import * as I from "@/components/icons";
 
@@ -43,10 +43,17 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
   const [zoom, setZoom] = useState<Record<string, number>>({});
   const [lists, setLists] = useState<Record<string, boolean>>({});
   const [showNew, setShowNew] = useState(openNew && canEdit);
+  const [showNewBuilding, setShowNewBuilding] = useState(false);
   const [showNewCompany, setShowNewCompany] = useState(openCompany && canEdit);
+  const [addedBuildings, setAddedBuildings] = useState<Building[]>([]);
   const [toast, setToast] = useState<Toast>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
+  const allBuildings = [...buildings, ...addedBuildings.filter((ab) => !buildings.some((b) => b.id === ab.id))];
+  const appendBuilding = (b?: Building) => {
+    if (b) setAddedBuildings((prev) => (prev.some((p) => p.id === b.id) ? prev : [...prev, b]));
+    router.refresh();
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -54,7 +61,7 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
     return () => clearTimeout(t);
   }, [toast]);
 
-  const run = (p: Promise<ActionResult>, ok: string, then?: (r: ActionResult) => void) =>
+  const run = <T extends ActionResult = ActionResult>(p: Promise<T>, ok: string, then?: (r: T) => void) =>
     start(async () => {
       try {
         const r = await p;
@@ -134,7 +141,7 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
           <div className="border-t border-white/10 px-1.5 pt-2 text-xs text-slate-300">Taxa de ocupação <b className="text-white">{String(all.rate).replace(".", ",")}%</b></div>
         </div>
 
-        {buildings.map((b, i) => {
+        {allBuildings.map((b, i) => {
           const n = offices.filter((o) => o.building_id === b.id).length;
           return (
             <button key={b.id} onClick={() => scrollTo(`ed-${b.id}`)}
@@ -156,7 +163,7 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
         </div>
         <select value={buildingF} onChange={(e) => setBuildingF(e.target.value)} className="h-11 rounded-xl border border-line bg-panel px-3 text-sm outline-none focus:border-gold" aria-label="Edifício">
           <option value="todos">Todos os edifícios</option>
-          {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          {allBuildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
         <select value={statusF} onChange={(e) => setStatusF(e.target.value)} className="h-11 rounded-xl border border-line bg-panel px-3 text-sm outline-none focus:border-gold" aria-label="Estado">
           <option value="todos">Todos os estados</option>
@@ -173,6 +180,11 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
           </button>
         )}
         {canEdit && (
+          <button onClick={() => setShowNewBuilding(true)} className="flex h-11 items-center gap-2 rounded-xl border border-gold/50 px-4 text-sm font-semibold text-gold-soft hover:bg-gold/10">
+            <I.Plus className="size-4" />Novo Edifício
+          </button>
+        )}
+        {canEdit && (
           <button onClick={() => setShowNewCompany(true)} className="flex h-11 items-center gap-2 rounded-xl border border-gold/50 px-4 text-sm font-semibold text-gold-soft hover:bg-gold/10">
             <I.Plus className="size-4" />Nova Empresa
           </button>
@@ -180,7 +192,18 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
       </div>
 
       {/* ───── Edifícios: resumo + planta ───── */}
-      {buildings.filter((b) => buildingF === "todos" || b.id === buildingF).map((b, bi) => {
+      {allBuildings.length === 0 && (
+        <section className="rounded-2xl border border-dashed border-gold/40 bg-panel/70 p-6 text-center">
+          <h2 className="font-serif text-xl">Ainda não existem edifícios registados</h2>
+          <p className="mt-1 text-sm text-slate-400">Crie pelo menos um edifício (ex.: Edifício 1) para poder adicionar escritórios e ver a planta.</p>
+          {canEdit && (
+            <button onClick={() => setShowNewBuilding(true)} className="btn-gold mt-4 inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold hover:brightness-105">
+              <I.Plus className="size-4" />Criar primeiro edifício
+            </button>
+          )}
+        </section>
+      )}
+      {allBuildings.filter((b) => buildingF === "todos" || b.id === buildingF).map((b, bi) => {
         const list = offices.filter((o) => o.building_id === b.id);
         const s = stats(list);
         const cell = zoom[b.id] ?? 64;
@@ -313,14 +336,15 @@ export default function OfficesBoard({ buildings, offices, companies, canEdit, o
         );
       })}
 
-      <AllCompanies companies={companies} offices={offices} buildings={buildings} matches={matches} q={q} filtering={statusF !== "todos" || buildingF !== "todos"} onOpen={setSelectedId} />
+      <AllCompanies companies={companies} offices={offices} buildings={allBuildings} matches={matches} q={q} filtering={statusF !== "todos" || buildingF !== "todos"} onOpen={setSelectedId} />
 
       {selected && (
-        <OfficeDrawer key={selected.id} office={selected} building={buildings.find((b) => b.id === selected.building_id)} canEdit={canEdit}
+        <OfficeDrawer key={selected.id} office={selected} building={allBuildings.find((b) => b.id === selected.building_id)} canEdit={canEdit}
           pending={pending} onClose={() => setSelectedId(null)} run={run} />
       )}
+      {showNewBuilding && <NewBuildingModal pending={pending} onClose={() => setShowNewBuilding(false)} run={run} onCreated={(b) => { appendBuilding(b); setShowNewBuilding(false); }} />}
       {showNewCompany && <NewCompanyModal pending={pending} onClose={() => setShowNewCompany(false)} run={run} onCreated={(id) => { setShowNewCompany(false); if (id) router.push(`/escritorios/empresa/${id}`); }} />}
-      {showNew && <NewOfficeModal buildings={buildings} pending={pending} onClose={() => setShowNew(false)} run={run} onCreated={(id) => { setShowNew(false); if (id) setSelectedId(id); }} />}
+      {showNew && <NewOfficeModal buildings={allBuildings} pending={pending} onClose={() => setShowNew(false)} run={run} onBuildingCreated={appendBuilding} onCreated={(id) => { setShowNew(false); router.refresh(); if (id) setSelectedId(id); }} />}
 
       {toast && (
         <div role="status" className={`fixed bottom-5 right-5 z-[60] max-w-sm rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur ${toast.tone === "ok" ? "border-ok/50 bg-[#062417]/95 text-emerald-200" : "border-bad/50 bg-[#2a0b0d]/95 text-red-200"}`}>
@@ -459,7 +483,7 @@ function NewCompanyModal({ pending, onClose, run, onCreated }: { pending: boolea
   );
 }
 
-type RunFn = (p: Promise<ActionResult>, ok: string, then?: (r: ActionResult) => void) => void;
+type RunFn = <T extends ActionResult = ActionResult>(p: Promise<T>, ok: string, then?: (r: T) => void) => void;
 
 const field = "w-full rounded-lg border border-line bg-panel2 px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-slate-500 focus:border-gold";
 const lab = "mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400";
@@ -578,18 +602,102 @@ function Empty({ text, officeId, canEdit }: { text: string; officeId: string; ca
   );
 }
 
-function NewOfficeModal({ buildings, pending, onClose, run, onCreated }: { buildings: Building[]; pending: boolean; onClose: () => void; run: RunFn; onCreated: (id?: string) => void }) {
+function NewBuildingModal({ pending, onClose, run, onCreated }: { pending: boolean; onClose: () => void; run: RunFn; onCreated: (b?: Building) => void }) {
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Novo edifício" className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
+      <form onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); run<BuildingActionResult>(createBuildingBoard(fd), "Edifício criado.", (r) => onCreated(r.building)); }}
+        className="w-full max-w-lg space-y-5 rounded-2xl border border-line bg-[#06111a] p-6 shadow-2xl">
+        <div className="flex items-start justify-between">
+          <div><h2 className="font-serif text-3xl">Novo edifício</h2><p className="text-sm text-slate-400">Os escritórios e respetivas plantas são organizados por edifício.</p></div>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-lg p-2 text-slate-300 hover:bg-white/5"><I.Close className="size-5" /></button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div><label className={lab}>Nome *</label><input name="name" required placeholder="ex.: Edifício 1" className={field} /></div>
+          <div><label className={lab}>Código (opcional)</label><input name="code" placeholder="auto (ex.: E1)" maxLength={20} className={field} /></div>
+          <div className="sm:col-span-2"><label className={lab}>Endereço</label><input name="address" className={field} /></div>
+        </div>
+        <div className="flex justify-end gap-3">
+          <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2.5 text-sm hover:bg-white/5">Cancelar</button>
+          <button disabled={pending} className="btn-gold rounded-lg px-5 py-2.5 text-sm font-semibold disabled:opacity-60">{pending ? "A guardar…" : "Guardar edifício"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function NewOfficeModal({ buildings, pending, onClose, run, onBuildingCreated, onCreated }: { buildings: Building[]; pending: boolean; onClose: () => void; run: RunFn; onBuildingCreated: (b?: Building) => void; onCreated: (id?: string) => void }) {
+  const [buildingId, setBuildingId] = useState(buildings[0]?.id ?? "");
+  const [addingBuilding, setAddingBuilding] = useState(buildings.length === 0);
+  const [bName, setBName] = useState("");
+  const [bCode, setBCode] = useState("");
+  const [bErr, setBErr] = useState<string | null>(null);
+
+  const selectedBuilding = buildingId && buildings.some((b) => b.id === buildingId) ? buildingId : (buildings[0]?.id ?? "");
+
+  const createInlineBuilding = () => {
+    const trimmed = bName.trim();
+    if (!trimmed) return setBErr("Indique o nome do edifício.");
+    setBErr(null);
+    const fd = new FormData();
+    fd.set("name", trimmed);
+    fd.set("code", bCode.trim());
+    run<BuildingActionResult>(createBuildingBoard(fd), "Edifício criado.", (r) => {
+      onBuildingCreated(r.building);
+      if (r.building?.id) setBuildingId(r.building.id);
+      setBName("");
+      setBCode("");
+      setAddingBuilding(false);
+    });
+  };
+
   return (
     <div role="dialog" aria-modal="true" aria-label="Novo escritório" className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
       <form onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); run(createOfficeBoard(fd), "Escritório criado.", (r) => onCreated(r.id)); }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!selectedBuilding) return setBErr("Crie ou selecione um edifício antes de guardar o escritório.");
+          const fd = new FormData(e.currentTarget);
+          fd.set("building_id", selectedBuilding);
+          run(createOfficeBoard(fd), "Escritório criado.", (r) => onCreated(r.id));
+        }}
         className="w-full max-w-2xl space-y-5 rounded-2xl border border-line bg-[#06111a] p-6 shadow-2xl">
         <div className="flex items-start justify-between">
           <div><h2 className="font-serif text-3xl">Novo escritório</h2><p className="text-sm text-slate-400">A posição na planta é atribuída automaticamente se a deixar em branco.</p></div>
           <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-lg p-2 text-slate-300 hover:bg-white/5"><I.Close className="size-5" /></button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className={lab}>Edifício *</label><select name="building_id" required className={field}>{buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="block text-[11px] font-medium uppercase tracking-wider text-slate-400">Edifício *</label>
+              {buildings.length > 0 && (
+                <button type="button" onClick={() => { setAddingBuilding((v) => !v); setBErr(null); }} className="text-[11px] font-medium text-gold hover:underline">
+                  {addingBuilding ? "Selecionar existente" : "+ Novo edifício"}
+                </button>
+              )}
+            </div>
+            {buildings.length > 0 && !addingBuilding ? (
+              <select name="building_id" required value={selectedBuilding} onChange={(e) => setBuildingId(e.target.value)} className={field}>
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-gold/40 bg-panel2 p-3">
+                {buildings.length === 0 && <p className="text-xs text-amber-300">Nenhum edifício registado. Crie um para continuar:</p>}
+                <input value={bName} onChange={(e) => setBName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); createInlineBuilding(); } }}
+                  placeholder="Nome (ex.: Edifício 1)" className={field} />
+                <div className="flex gap-2">
+                  <input value={bCode} onChange={(e) => setBCode(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); createInlineBuilding(); } }}
+                    placeholder="Código (ex.: E1, opcional)" maxLength={20} className={field} />
+                  <button type="button" disabled={pending} onClick={createInlineBuilding} className="btn-gold shrink-0 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60">
+                    {pending ? "A criar…" : "Criar"}
+                  </button>
+                </div>
+                {bErr && <p className="text-xs text-red-400">{bErr}</p>}
+              </div>
+            )}
+          </div>
           <div><label className={lab}>Número / código *</label><input name="number" required placeholder="ex.: 125" className={field} /></div>
           <div><label className={lab}>Área (m²) *</label><input name="area_m2" type="number" step="0.01" min="0.01" required className={field} /></div>
           <div><label className={lab}>Estado inicial</label><select name="status" defaultValue="livre" className={field}>{Object.entries(STATUS).filter(([k]) => k !== "ocupado").map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
@@ -605,7 +713,7 @@ function NewOfficeModal({ buildings, pending, onClose, run, onCreated }: { build
         <p className="text-xs text-slate-400">Para ligar uma empresa, crie depois o contrato: o escritório passa a ocupado e mostra os dados da empresa na planta.</p>
         <div className="flex justify-end gap-3">
           <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2.5 text-sm hover:bg-white/5">Cancelar</button>
-          <button disabled={pending} className="btn-gold rounded-lg px-5 py-2.5 text-sm font-semibold disabled:opacity-60">{pending ? "A guardar…" : "Guardar escritório"}</button>
+          <button disabled={pending || !selectedBuilding || addingBuilding} className="btn-gold rounded-lg px-5 py-2.5 text-sm font-semibold disabled:opacity-60">{pending ? "A guardar…" : "Guardar escritório"}</button>
         </div>
       </form>
     </div>
