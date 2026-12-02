@@ -381,8 +381,10 @@ export async function createOfficeBoard(f: FormData): Promise<ActionResult> {
   const sb = await db();
   const buildingId = str(f, "building_id"), number = str(f, "number"), area = num(f, "area_m2");
   const status = str(f, "status") || "livre";
-  const w = Math.max(1, Math.round(num(f, "width")) || 1), h = Math.max(1, Math.round(num(f, "height")) || 1);
-  if (!buildingId || !number || !(area > 0)) return { ok: false, error: "Indique o edifício, o número e a área." };
+  const rawW = num(f, "width"), rawH = num(f, "height");
+  const w = Math.round(rawW) || 1, h = Math.round(rawH) || 1;
+  if (!buildingId || !number || number.length > 40 || !Number.isFinite(area) || !(area > 0)) return { ok: false, error: "Indique o edifício, o número (até 40 caracteres) e uma área válida." };
+  if (!Number.isFinite(rawW) || !Number.isFinite(rawH) || w < 1 || h < 1 || w > PLAN_COLS || h > 50) return { ok: false, error: "A largura deve ser de 1 a 12 células e a altura de 1 a 50 células." };
   if (!OFFICE_STATUSES.includes(status)) return { ok: false, error: "Estado inválido." };
 
   const { data: b } = await sb.from("buildings").select("id,code").eq("id", buildingId).maybeSingle();
@@ -393,9 +395,12 @@ export async function createOfficeBoard(f: FormData): Promise<ActionResult> {
 
   // Posição: a indicada ou a primeira célula livre (a planta cresce em linhas quando está cheia)
   const rects: Rect[] = (existing ?? []).map((o) => ({ x: o.position_x, y: o.position_y, w: o.width, h: o.height }));
-  const hasX = String(f.get("position_x") ?? "").trim() !== "" && String(f.get("position_y") ?? "").trim() !== "";
+  const rawX = String(f.get("position_x") ?? "").trim(), rawY = String(f.get("position_y") ?? "").trim();
+  if ((rawX === "") !== (rawY === "")) return { ok: false, error: "Preencha a coluna e a linha da planta ou deixe ambas vazias para posicionamento automático." };
+  const hasX = rawX !== "";
   let pos: Rect = { x: Math.max(0, Math.round(num(f, "position_x")) || 0), y: Math.max(0, Math.round(num(f, "position_y")) || 0), w, h };
   if (hasX) {
+    if (!Number.isFinite(num(f, "position_x")) || !Number.isFinite(num(f, "position_y")) || pos.x + w > MAX_COLS) return { ok: false, error: "A posição indicada fica fora dos limites da planta." };
     if (rects.some((r) => overlaps(r, pos))) return { ok: false, error: "Essa posição já está ocupada na planta." };
   } else {
     search: for (let y = 0; y < 500; y++) for (let x = 0; x + w <= Math.max(PLAN_COLS, w); x++) {
